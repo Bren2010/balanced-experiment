@@ -3,38 +3,55 @@ package main
 import (
 	"crypto/rand"
 	"fmt"
-	"strings"
-	"testing"
 )
 
-func printState(state *parentState, depth int) {
-	prefix := strings.Repeat("\t", depth)
+var nodeCounter = 0
+
+func getNodeId() int {
+	id := nodeCounter
+	nodeCounter++
+	return id
+}
+
+func printState(state *parentState, parent *int) {
+	// If this node has a parent, set prefix
+	prefix := ""
+	if parent != nil {
+		prefix = fmt.Sprintf("%v -> ", *parent)
+	}
 
 	if len(state.children) == 1 {
-		printNode(state.children[0], depth)
+		printNode(state.children[0], parent)
 	} else if len(state.children) == 2 {
-		printNode(state.children[0], depth+1)
-		fmt.Printf("%v%v\n", prefix, state.mid)
-		printNode(state.children[1], depth+1)
+		id := getNodeId()
+		fmt.Printf("%v%v\n", prefix, id)
+		printNode(state.children[0], &id)
+		printNode(state.children[1], &id)
 	} else {
-		printState(state.left, depth+1)
-		fmt.Printf("%v%v\n", prefix, state.mid)
-		printState(state.right, depth+1)
+		id := getNodeId()
+		fmt.Printf("%v%v\n", prefix, id)
+		printState(state.left, &id)
+		printState(state.right, &id)
 	}
 }
 
-func printNode(n Node, depth int) {
-	prefix := strings.Repeat("\t", depth)
+func printNode(n Node, parent *int) {
+	// If this node has a parent, set prefix
+	prefix := ""
+	if parent != nil {
+		prefix = fmt.Sprintf("%v -> ", *parent)
+	}
 
+	// Output node
 	switch n := n.(type) {
 	case EmptyNode:
-		fmt.Printf("%vEmptyNode\n", prefix)
+		fmt.Printf("%vEmptyNode%v\n", prefix, getNodeId())
 
 	case LeafNode:
-		fmt.Printf("%vLeafNode: %x\n", prefix, n.value)
+		fmt.Printf("%vLeafNode%v\n", prefix, getNodeId())
 
 	case *ParentNode:
-		printState(n.state, depth)
+		printState(n.state, parent)
 	}
 }
 
@@ -67,7 +84,7 @@ func depthNode(node Node, depth int) []int {
 	}
 }
 
-func TestTree(t *testing.T) {
+func main() {
 	tree := NewTree()
 
 	// for i := 0; i < 1<<16; i++ {
@@ -81,26 +98,30 @@ func TestTree(t *testing.T) {
 	value := make([]byte, 32)
 	rand.Read(value)
 	if err := tree.Insert(value); err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 
 	value2 := make([]byte, 32)
 	copy(value2, value)
 	value2[31] ^= 1
 	if err := tree.Insert(value2); err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 
 	depths := depthNode(tree.root, 0)
-	fmt.Println(len(depths))
+	fmt.Println(depths)
 
-	collated := make(map[int]int)
-	for _, depth := range depthNode(tree.root, 0) {
-		collated[depth] += 1
-	}
-	for depth, count := range collated {
-		fmt.Printf("%v\t%v\n", depth, count)
-	}
+	// collated := make(map[int]int)
+	// for _, depth := range depthNode(tree.root, 0) {
+	// 	collated[depth] += 1
+	// }
+	// for depth, count := range collated {
+	// 	fmt.Printf("%v\t%v\n", depth, count)
+	// }
 
-	fmt.Println(tree.root.Size())
+	// fmt.Println(tree.root.Size())
+
+	// fmt.Printf("digraph {\n")
+	// printNode(tree.root, nil)
+	// fmt.Printf("}\n")
 }

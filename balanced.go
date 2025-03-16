@@ -3,6 +3,8 @@ package main
 import (
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"slices"
 )
 
 func dup(b []byte) []byte {
@@ -65,19 +67,34 @@ func (ps *parentState) balance() {
 		sizes = append(sizes, size)
 	}
 
-	// Find midpoint
-	mid, acc := -1, 0
-	for i, size := range sizes {
-		if acc > total/2 {
-			mid = i
-			break
-		}
-		acc += size
+	// Integrate
+	for i := 1; i < len(sizes); i++ {
+		sizes[i] += sizes[i-1]
 	}
-	if mid == -1 {
-		mid = len(sizes) - 1
-	} else if mid == 0 {
-		panic("midpoint can not be zero")
+	// Find midpoint
+	mid, _ := slices.BinarySearch(sizes, total/2)
+	if mid == 0 {
+		mid++
+	}
+
+	// // Find midpoint
+	// mid, acc := -1, 0
+	// for i, size := range sizes {
+	// 	if acc > total/2 {
+	// 		mid = i
+	// 		break
+	// 	}
+	// 	acc += size
+	// }
+	// if mid == -1 {
+	// 	mid = len(sizes) - 1
+	// } else if mid == 0 {
+	// 	mid++
+	// 	// panic("midpoint can not be zero")
+	// }
+
+	if len(sizes) == 4 {
+		fmt.Println(sizes, mid)
 	}
 
 	// Setup state
