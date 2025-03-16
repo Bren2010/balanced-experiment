@@ -109,6 +109,7 @@ func main() {
 		panic(err)
 	}
 
+	fmt.Println(getWord(value, 0), getWord(value2, 0))
 	fmt.Println("digraph {")
 	printNode(tree.root, nil)
 	fmt.Println("}")

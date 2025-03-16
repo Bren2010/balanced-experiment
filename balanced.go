@@ -49,7 +49,7 @@ type cursor struct {
 func sum(sizes []int, i, j int) int {
 	out := 0
 	for k := i; k <= j; k++ {
-		out += sizes[i]
+		out += sizes[k]
 	}
 	return out
 }
@@ -71,20 +71,20 @@ func optimalTree(sizes []int) [][]cursor {
 
 	// Move to considering chains of length l = 2, 3, ...
 	for l := 2; l <= n; l++ {
-		for i := 0; i < n-l; i++ {
+		for i := 0; i <= n-l; i++ {
 			j := i + l - 1
-			dp[i][j] = cursor{weight: -1}
+			dp[i][j].weight = -1
 			sizeSum := sum(sizes, i, j)
 
-			// Try making all keys in interval i..j as root
-			for r := i; r <= j; r++ {
+			// Try making each node in the interval i+1..j root
+			for r := i + 1; r <= j; r++ {
 				// c = cost when r becomes root of the subtree
 				c := sizeSum
-				if r > i {
+				if r > i+1 { // TODO: Convey that one and zero are free.
 					c += dp[i][r-1].weight
 				}
 				if r < j {
-					c += dp[r+1][j].weight
+					c += dp[r][j].weight
 				}
 				if dp[i][j].weight == -1 || c < dp[i][j].weight {
 					dp[i][j] = cursor{weight: c, mid: r}
@@ -118,26 +118,20 @@ func (ps *parentState) balance() {
 }
 
 func (ps *parentState) innerBalance(tree [][]cursor) {
-	root := tree[0][len(ps.children)-1]
+	nonZero, idx := 0, -1
+	for i, child := range ps.children {
+		if child.Size() > 0 {
+			nonZero++
+			idx = i
+		}
+	}
 
 	// Handle degenerate cases: 0 or 1 values remain in tree
-	if root.weight == 0 {
+	if nonZero == 0 {
 		ps.children = []Node{EmptyNode{}}
 		ps.mid, ps.left, ps.right = 0, nil, nil
 		return
-	} else if root.weight == 1 {
-		// Find specific subtree with the last remaining value
-		idx := -1
-		for i, child := range ps.children {
-			if child.Size() > 0 {
-				idx = i
-				break
-			}
-		}
-		if idx == -1 {
-			panic("unreachable")
-		}
-		// Make only child
+	} else if nonZero == 1 {
 		ps.children = []Node{ps.children[idx]}
 		ps.mid, ps.left, ps.right = 0, nil, nil
 		return
@@ -155,11 +149,12 @@ func (ps *parentState) innerBalance(tree [][]cursor) {
 	}
 
 	// Setup state
-	ps.mid = root.mid
-	ps.left = &parentState{children: ps.children[:root.mid]}
-	ps.left.innerBalance(tree[:root.mid])
-	ps.right = &parentState{children: ps.children[root.mid:]}
-	ps.right.innerBalance(tree[root.mid:])
+	mid := tree[0][len(ps.children)-1].mid
+	ps.mid = mid
+	ps.left = &parentState{children: ps.children[:mid]}
+	ps.left.innerBalance(tree[:mid])
+	ps.right = &parentState{children: ps.children[mid:]}
+	ps.right.innerBalance(tree[mid:])
 }
 
 func (ps *parentState) value() []byte {
