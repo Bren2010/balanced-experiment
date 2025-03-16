@@ -1,0 +1,114 @@
+	// nonZero, nonZeroIdx := 0, -1
+	// for i, size := range sizes {
+	// 	if size != 0 {
+	// 		nonZero++
+	// 		nonZeroIdx = i
+	// 	}
+	// }
+	// if nonZero == 1 {
+	// 	if nonZeroIdx < mid {
+	// 		mid = nonZeroIdx + 1
+	// 	} else {
+	// 		mid = nonZeroIdx
+	// 	}
+	// }
+
+	// // Find midpoint
+	// left, right := 0, total
+	// diffs := make([]int, 0)
+	// for _, size := range sizes {
+	// 	diffs = append(diffs, max(left-right, right-left))
+	// 	left += size
+	// 	right -= size
+	// }
+
+	// mid := -1
+	// minDiff := -1
+	// minDiffFromMid := -1
+	// for i, diff := range diffs {
+	// 	if minDiff == -1 || diff < minDiff {
+	// 		minDiff = diff
+	// 	}
+	// 	if diff == minDiff {
+	// 		diffFromMid := i - (len(diffs) / 2)
+	// 		diffFromMid = max(diffFromMid, -diffFromMid)
+
+	// 		if minDiffFromMid == -1 || diffFromMid < minDiffFromMid {
+	// 			minDiffFromMid = diffFromMid
+
+	// 			if i < len(sizes)/2 {
+	// 				mid = i + 1
+	// 			} else {
+	// 				mid = i
+	// 			}
+	// 		}
+	// 	}
+	// }
+
+	// fmt.Println(sizes, diffs, mid)
+
+	// // Find midpoint
+	// mid, acc := -1, 0
+	// for i, size := range sizes {
+	// 	if acc > total/2 {
+	// 		mid = i
+	// 		break
+	// 	}
+	// 	acc += size
+	// }
+	// if mid == -1 {
+	// 	mid = len(sizes) - 1
+	// } else if mid == 0 {
+	// 	mid++
+	// 	// panic("midpoint can not be zero")
+	// }
+
+
+
+
+
+
+	nonZero, nonZeroIdx := 0, -1
+	for i, size := range sizes {
+		if size != 0 {
+			nonZero++
+			nonZeroIdx = i
+		}
+	}
+	if nonZero == 1 {
+		if nonZeroIdx < len(sizes)/2 {
+			mid = nonZeroIdx + 1
+		} else {
+			mid = nonZeroIdx
+		}
+	} else {
+		left, right := 0, total
+		diffs := make([]int, 0)
+		for _, size := range sizes {
+			diffs = append(diffs, max(left-right, right-left))
+			left += size
+			right -= size
+		}
+
+		minDiff := -1
+		minDiffFromMid := -1
+		for i, diff := range diffs {
+			if minDiff == -1 || diff < minDiff {
+				minDiff = diff
+			}
+			if diff == minDiff {
+				diffFromMid := i - (len(sizes) / 2)
+				diffFromMid = max(diffFromMid, -diffFromMid)
+
+				if minDiffFromMid == -1 || diffFromMid < minDiffFromMid {
+					minDiffFromMid = diffFromMid
+
+					if i < len(sizes)/2 {
+						mid = i + 1
+					} else {
+						mid = i
+					}
+				}
+			}
+		}
+	}

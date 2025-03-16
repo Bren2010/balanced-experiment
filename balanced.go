@@ -3,8 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"errors"
-	"fmt"
-	"slices"
 )
 
 func dup(b []byte) []byte {
@@ -13,12 +11,12 @@ func dup(b []byte) []byte {
 	return out
 }
 
-const WordSize = 2
+const WordSize = 8
 
 func getWord(value []byte, depth int) byte {
 	pos := WordSize * depth
 	b, s := pos/8, 8-WordSize-(pos%8)
-	mask := (byte(1) << WordSize) - 1
+	mask := byte((int(1) << WordSize) - 1)
 
 	return (value[b] >> s) & mask
 }
@@ -60,42 +58,31 @@ func (ps *parentState) balance() {
 
 	// Compute total size from all sizes
 	total := 0
+	nonZero, nonZeroIdx := 0, -1
 	sizes := make([]int, 0)
-	for _, child := range ps.children {
+	for i, child := range ps.children {
 		size := child.Size()
 		total += size
+		if size != 0 {
+			nonZero++
+			nonZeroIdx = i
+		}
 		sizes = append(sizes, size)
 	}
 
-	// Integrate
-	for i := 1; i < len(sizes); i++ {
-		sizes[i] += sizes[i-1]
+	// If there's only one leaf, cut the tree short.
+	if total == 0 {
+		ps.children = []Node{EmptyNode{}}
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
+	} else if total == 1 {
+		ps.children = []Node{ps.children[nonZeroIdx]}
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
 	}
+
 	// Find midpoint
-	mid, _ := slices.BinarySearch(sizes, total/2)
-	if mid == 0 {
-		mid++
-	}
-
-	// // Find midpoint
-	// mid, acc := -1, 0
-	// for i, size := range sizes {
-	// 	if acc > total/2 {
-	// 		mid = i
-	// 		break
-	// 	}
-	// 	acc += size
-	// }
-	// if mid == -1 {
-	// 	mid = len(sizes) - 1
-	// } else if mid == 0 {
-	// 	mid++
-	// 	// panic("midpoint can not be zero")
-	// }
-
-	if len(sizes) == 4 {
-		fmt.Println(sizes, mid)
-	}
+	mid := len(sizes) / 2
 
 	// Setup state
 	ps.mid = mid

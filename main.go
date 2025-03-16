@@ -87,41 +87,20 @@ func depthNode(node Node, depth int) []int {
 func main() {
 	tree := NewTree()
 
-	// for i := 0; i < 1<<16; i++ {
-	// 	value := make([]byte, 32)
-	// 	rand.Read(value)
+	for i := 0; i < 1<<16; i++ {
+		value := make([]byte, 32)
+		rand.Read(value)
 
-	// 	if err := tree.Insert(value); err != nil {
-	// 		t.Fatal(err)
-	// 	}
-	// }
-	value := make([]byte, 32)
-	rand.Read(value)
-	if err := tree.Insert(value); err != nil {
-		panic(err)
+		if err := tree.Insert(value); err != nil {
+			panic(err)
+		}
 	}
 
-	value2 := make([]byte, 32)
-	copy(value2, value)
-	value2[31] ^= 1
-	if err := tree.Insert(value2); err != nil {
-		panic(err)
+	collated := make(map[int]int)
+	for _, depth := range depthNode(tree.root, 0) {
+		collated[depth] += 1
 	}
-
-	depths := depthNode(tree.root, 0)
-	fmt.Println(depths)
-
-	// collated := make(map[int]int)
-	// for _, depth := range depthNode(tree.root, 0) {
-	// 	collated[depth] += 1
-	// }
-	// for depth, count := range collated {
-	// 	fmt.Printf("%v\t%v\n", depth, count)
-	// }
-
-	// fmt.Println(tree.root.Size())
-
-	// fmt.Printf("digraph {\n")
-	// printNode(tree.root, nil)
-	// fmt.Printf("}\n")
+	for depth, count := range collated {
+		fmt.Printf("%v\t%v\n", depth, count)
+	}
 }
