@@ -11,7 +11,7 @@ func dup(b []byte) []byte {
 	return out
 }
 
-const WordSize = 8
+const WordSize = 2
 
 func getWord(value []byte, depth int) byte {
 	pos := WordSize * depth
@@ -38,6 +38,64 @@ type LeafNode struct {
 func (ln LeafNode) Size() int     { return 1 }
 func (ln LeafNode) Value() []byte { return dup(ln.value) }
 
+type cursor struct {
+	// Total number of node traversal that would be required to lookup every
+	// value in the tree.
+	weight int
+	// The middle point / root node of the tree.
+	mid int
+}
+
+func sum(sizes []int, i, j int) int {
+	out := 0
+	for k := i; k <= j; k++ {
+		out += sizes[i]
+	}
+	return out
+}
+
+func optimalTree(sizes []int) [][]cursor {
+	n := len(sizes)
+
+	// dp[i][j] = Optimal cost of binary search tree that can be formed from
+	// subtrees i to j inclusive.
+	dp := make([][]cursor, n)
+	for i := range dp {
+		dp[i] = make([]cursor, n)
+	}
+
+	// Fill in values for single node trees.
+	for i := 0; i < n; i++ {
+		dp[i][i] = cursor{weight: sizes[i]}
+	}
+
+	// Move to considering chains of length l = 2, 3, ...
+	for l := 2; l <= n; l++ {
+		for i := 0; i < n-l; i++ {
+			j := i + l - 1
+			dp[i][j] = cursor{weight: -1}
+			sizeSum := sum(sizes, i, j)
+
+			// Try making all keys in interval i..j as root
+			for r := i; r <= j; r++ {
+				// c = cost when r becomes root of the subtree
+				c := sizeSum
+				if r > i {
+					c += dp[i][r-1].weight
+				}
+				if r < j {
+					c += dp[r+1][j].weight
+				}
+				if dp[i][j].weight == -1 || c < dp[i][j].weight {
+					dp[i][j] = cursor{weight: c, mid: r}
+				}
+			}
+		}
+	}
+
+	return dp
+}
+
 type parentState struct {
 	children []Node
 
@@ -46,6 +104,46 @@ type parentState struct {
 }
 
 func (ps *parentState) balance() {
+	// Collect the size of each subtree into a slice
+	sizes := make([]int, 0)
+	for _, child := range ps.children {
+		sizes = append(sizes, child.Size())
+	}
+
+	// Determine the optimal tree structure
+	tree := optimalTree(sizes)
+
+	// Balance recursively
+	ps.innerBalance(tree)
+}
+
+func (ps *parentState) innerBalance(tree [][]cursor) {
+	root := tree[0][len(ps.children)-1]
+
+	// Handle degenerate cases: 0 or 1 values remain in tree
+	if root.weight == 0 {
+		ps.children = []Node{EmptyNode{}}
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
+	} else if root.weight == 1 {
+		// Find specific subtree with the last remaining value
+		idx := -1
+		for i, child := range ps.children {
+			if child.Size() > 0 {
+				idx = i
+				break
+			}
+		}
+		if idx == -1 {
+			panic("unreachable")
+		}
+		// Make only child
+		ps.children = []Node{ps.children[idx]}
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
+	}
+
+	// Handle degenerate cases: 0, 1, or 2 children in subtree
 	if len(ps.children) == 0 {
 		panic("unexpected number of children")
 	} else if len(ps.children) == 1 {
@@ -56,40 +154,12 @@ func (ps *parentState) balance() {
 		return
 	}
 
-	// Compute total size from all sizes
-	total := 0
-	nonZero, nonZeroIdx := 0, -1
-	sizes := make([]int, 0)
-	for i, child := range ps.children {
-		size := child.Size()
-		total += size
-		if size != 0 {
-			nonZero++
-			nonZeroIdx = i
-		}
-		sizes = append(sizes, size)
-	}
-
-	// If there's only one leaf, cut the tree short.
-	if total == 0 {
-		ps.children = []Node{EmptyNode{}}
-		ps.mid, ps.left, ps.right = 0, nil, nil
-		return
-	} else if total == 1 {
-		ps.children = []Node{ps.children[nonZeroIdx]}
-		ps.mid, ps.left, ps.right = 0, nil, nil
-		return
-	}
-
-	// Find midpoint
-	mid := len(sizes) / 2
-
 	// Setup state
-	ps.mid = mid
-	ps.left = &parentState{children: ps.children[:mid]}
-	ps.left.balance()
-	ps.right = &parentState{children: ps.children[mid:]}
-	ps.right.balance()
+	ps.mid = root.mid
+	ps.left = &parentState{children: ps.children[:root.mid]}
+	ps.left.innerBalance(tree[:root.mid])
+	ps.right = &parentState{children: ps.children[root.mid:]}
+	ps.right.innerBalance(tree[root.mid:])
 }
 
 func (ps *parentState) value() []byte {
@@ -186,8 +256,27 @@ func insert(node Node, value []byte, depth int) (Node, error) {
 		return pn, nil
 
 	case *ParentNode:
-		children := make([]Node, len(n.state.children))
-		copy(children, n.state.children)
+		children := make([]Node, 1<<WordSize)
+		if len(n.state.children) == 1 {
+			for i := range children {
+				children[i] = EmptyNode{}
+			}
+			// n.state.children[0] could be a LeafNode or an EmptyNode; we need
+			// to make sure we carry over LeafNodes to the new ParentNode.
+			switch leaf := n.state.children[0].(type) {
+			case EmptyNode:
+				// Do nothing.
+			case LeafNode:
+				j := getWord(leaf.value, depth)
+				children[j] = leaf
+			default:
+				panic("unexpected condition")
+			}
+		} else if len(n.state.children) == len(children) {
+			copy(children, n.state.children)
+		} else {
+			panic("unexpected condition")
+		}
 
 		i := getWord(value, depth)
 		temp, err := insert(children[i], value, depth+1)

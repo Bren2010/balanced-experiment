@@ -87,20 +87,37 @@ func depthNode(node Node, depth int) []int {
 func main() {
 	tree := NewTree()
 
-	for i := 0; i < 1<<16; i++ {
-		value := make([]byte, 32)
-		rand.Read(value)
+	// for i := 0; i < 1<<16; i++ {
+	// 	value := make([]byte, 32)
+	// 	rand.Read(value)
 
-		if err := tree.Insert(value); err != nil {
-			panic(err)
-		}
+	// 	if err := tree.Insert(value); err != nil {
+	// 		panic(err)
+	// 	}
+	// }
+
+	value := make([]byte, 32)
+	rand.Read(value)
+	if err := tree.Insert(value); err != nil {
+		panic(err)
 	}
 
-	collated := make(map[int]int)
-	for _, depth := range depthNode(tree.root, 0) {
-		collated[depth] += 1
+	value2 := make([]byte, 32)
+	rand.Read(value2)
+	// copy(value2, value[:16])
+	if err := tree.Insert(value2); err != nil {
+		panic(err)
 	}
-	for depth, count := range collated {
-		fmt.Printf("%v\t%v\n", depth, count)
-	}
+
+	fmt.Println("digraph {")
+	printNode(tree.root, nil)
+	fmt.Println("}")
+
+	// collated := make(map[int]int)
+	// for _, depth := range depthNode(tree.root, 0) {
+	// 	collated[depth] += 1
+	// }
+	// for depth, count := range collated {
+	// 	fmt.Printf("%v\t%v\n", depth, count)
+	// }
 }
