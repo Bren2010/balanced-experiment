@@ -73,21 +73,27 @@ func optimalTree(sizes []int) [][]cursor {
 	for l := 2; l <= n; l++ {
 		for i := 0; i <= n-l; i++ {
 			j := i + l - 1
-			dp[i][j].weight = -1
 			sizeSum := sum(sizes, i, j)
+
+			if sizeSum < 2 {
+				dp[i][j].weight = sizeSum
+				continue
+			}
+			dp[i][j].weight = -1
 
 			// Try making each node in the interval i+1..j root
 			for r := i + 1; r <= j; r++ {
-				// c = cost when r becomes root of the subtree
+				// c = cost if r was the root of the tree
 				c := sizeSum
-				if r > i+1 { // TODO: Convey that one and zero are free.
+				if r > i+1 {
 					c += dp[i][r-1].weight
 				}
 				if r < j {
 					c += dp[r][j].weight
 				}
+
 				if dp[i][j].weight == -1 || c < dp[i][j].weight {
-					dp[i][j] = cursor{weight: c, mid: r}
+					dp[i][j] = cursor{weight: c, mid: r - i}
 				}
 			}
 		}
@@ -113,25 +119,36 @@ func (ps *parentState) balance() {
 	// Determine the optimal tree structure
 	tree := optimalTree(sizes)
 
+	// fmt.Println()
+	// fmt.Println(sizes)
+	// for i := 0; i < len(tree); i++ {
+	// 	for j := 0; j < len(tree[i]); j++ {
+	// 		fmt.Printf("%v/%v ", tree[i][j].weight, tree[i][j].mid)
+	// 	}
+	// 	fmt.Println()
+	// }
+	// fmt.Println()
+
 	// Balance recursively
-	ps.innerBalance(tree)
+	ps.innerBalance(tree, 0)
 }
 
-func (ps *parentState) innerBalance(tree [][]cursor) {
-	nonZero, idx := 0, -1
-	for i, child := range ps.children {
-		if child.Size() > 0 {
-			nonZero++
-			idx = i
-		}
-	}
+func (ps *parentState) innerBalance(tree [][]cursor, offset int) {
+	root := tree[offset][offset+len(ps.children)-1]
 
 	// Handle degenerate cases: 0 or 1 values remain in tree
-	if nonZero == 0 {
+	if root.weight == 0 {
 		ps.children = []Node{EmptyNode{}}
 		ps.mid, ps.left, ps.right = 0, nil, nil
 		return
-	} else if nonZero == 1 {
+	} else if root.weight == 1 {
+		idx := -1
+		for i, child := range ps.children {
+			if child.Size() > 0 {
+				idx = i
+				break
+			}
+		}
 		ps.children = []Node{ps.children[idx]}
 		ps.mid, ps.left, ps.right = 0, nil, nil
 		return
@@ -149,12 +166,11 @@ func (ps *parentState) innerBalance(tree [][]cursor) {
 	}
 
 	// Setup state
-	mid := tree[0][len(ps.children)-1].mid
-	ps.mid = mid
-	ps.left = &parentState{children: ps.children[:mid]}
-	ps.left.innerBalance(tree[:mid])
-	ps.right = &parentState{children: ps.children[mid:]}
-	ps.right.innerBalance(tree[mid:])
+	ps.mid = root.mid
+	ps.left = &parentState{children: ps.children[:root.mid]}
+	ps.left.innerBalance(tree, offset)
+	ps.right = &parentState{children: ps.children[root.mid:]}
+	ps.right.innerBalance(tree, offset+root.mid)
 }
 
 func (ps *parentState) value() []byte {
@@ -233,15 +249,11 @@ func insert(node Node, value []byte, depth int) (Node, error) {
 
 		// Add the new value to the tree.
 		j := getWord(value, depth)
-		if i == j {
-			temp, err := insert(children[i], value, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			children[i] = temp
-		} else {
-			children[j] = LeafNode{value}
+		temp, err := insert(children[j], value, depth+1)
+		if err != nil {
+			return nil, err
 		}
+		children[j] = temp
 
 		pn := &ParentNode{state: &parentState{children: children}}
 		pn.state.balance()
@@ -253,20 +265,13 @@ func insert(node Node, value []byte, depth int) (Node, error) {
 	case *ParentNode:
 		children := make([]Node, 1<<WordSize)
 		if len(n.state.children) == 1 {
-			for i := range children {
-				children[i] = EmptyNode{}
-			}
-			// n.state.children[0] could be a LeafNode or an EmptyNode; we need
-			// to make sure we carry over LeafNodes to the new ParentNode.
-			switch leaf := n.state.children[0].(type) {
-			case EmptyNode:
-				// Do nothing.
-			case LeafNode:
-				j := getWord(leaf.value, depth)
-				children[j] = leaf
-			default:
-				panic("unexpected condition")
-			}
+			panic("unexpected condition")
+			// if _, ok := n.state.children[0].(EmptyNode); !ok {
+			// 	panic("unexpected condition")
+			// }
+			// for i := range children {
+			// 	children[i] = EmptyNode{}
+			// }
 		} else if len(n.state.children) == len(children) {
 			copy(children, n.state.children)
 		} else {

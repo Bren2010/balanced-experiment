@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"fmt"
+	"sort"
 )
 
 var nodeCounter = 0
@@ -24,11 +25,13 @@ func printState(state *parentState, parent *int) {
 		printNode(state.children[0], parent)
 	} else if len(state.children) == 2 {
 		id := getNodeId()
+		fmt.Printf("%v [label=\"%b\"]\n", id, state.mid)
 		fmt.Printf("%v%v\n", prefix, id)
 		printNode(state.children[0], &id)
 		printNode(state.children[1], &id)
 	} else {
 		id := getNodeId()
+		fmt.Printf("%v [label=\"%b\"]", id, state.mid)
 		fmt.Printf("%v%v\n", prefix, id)
 		printState(state.left, &id)
 		printState(state.right, &id)
@@ -45,14 +48,24 @@ func printNode(n Node, parent *int) {
 	// Output node
 	switch n := n.(type) {
 	case EmptyNode:
-		fmt.Printf("%vEmptyNode%v\n", prefix, getNodeId())
+		id := getNodeId()
+		fmt.Printf("%v [label=\"empty\"]\n", id)
+		fmt.Printf("%v%v\n", prefix, id)
 
 	case LeafNode:
-		fmt.Printf("%vLeafNode%v\n", prefix, getNodeId())
+		id := getNodeId()
+		fmt.Printf("%v [label=\"%08b\"]\n", id, n.value[:1])
+		fmt.Printf("%v%v\n", prefix, id)
 
 	case *ParentNode:
 		printState(n.state, parent)
 	}
+}
+
+func printTree(tree *Tree) {
+	fmt.Println("digraph {")
+	printNode(tree.root, nil)
+	fmt.Println("}")
 }
 
 func depthState(state *parentState, depth int) []int {
@@ -84,41 +97,48 @@ func depthNode(node Node, depth int) []int {
 	}
 }
 
+func printDepths(tree *Tree) {
+	collated := make(map[int]int)
+	for _, depth := range depthNode(tree.root, 0) {
+		collated[depth] += 1
+	}
+
+	depths := make([]int, 0)
+	for depth := range collated {
+		depths = append(depths, depth)
+	}
+	sort.Ints(depths)
+
+	for _, depth := range depths {
+		fmt.Printf("%v\t%v\n", depth, collated[depth])
+	}
+}
+
 func main() {
 	tree := NewTree()
 
-	// for i := 0; i < 1<<16; i++ {
+	for i := 0; i < 1<<16; i++ {
+		value := make([]byte, 32)
+		rand.Read(value)
+
+		if err := tree.Insert(value); err != nil {
+			panic(err)
+		}
+	}
+
+	printDepths(tree)
+
 	// 	value := make([]byte, 32)
 	// 	rand.Read(value)
-
 	// 	if err := tree.Insert(value); err != nil {
 	// 		panic(err)
 	// 	}
-	// }
 
-	value := make([]byte, 32)
-	rand.Read(value)
-	if err := tree.Insert(value); err != nil {
-		panic(err)
-	}
+	// 	value2 := make([]byte, 32)
+	// 	rand.Read(value2)
+	// 	if err := tree.Insert(value2); err != nil {
+	// 		panic(err)
+	// 	}
 
-	value2 := make([]byte, 32)
-	rand.Read(value2)
-	// copy(value2, value[:16])
-	if err := tree.Insert(value2); err != nil {
-		panic(err)
-	}
-
-	fmt.Println(getWord(value, 0), getWord(value2, 0))
-	fmt.Println("digraph {")
-	printNode(tree.root, nil)
-	fmt.Println("}")
-
-	// collated := make(map[int]int)
-	// for _, depth := range depthNode(tree.root, 0) {
-	// 	collated[depth] += 1
-	// }
-	// for depth, count := range collated {
-	// 	fmt.Printf("%v\t%v\n", depth, count)
-	// }
+	// printTree(tree)
 }
