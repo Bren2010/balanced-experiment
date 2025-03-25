@@ -1,0 +1,298 @@
+package prefix
+
+import (
+	"crypto/sha256"
+	"errors"
+)
+
+func dup(b []byte) []byte {
+	out := make([]byte, len(b))
+	copy(out, b)
+	return out
+}
+
+// WordSize is the midpoint size to use in bits. Must be: 1, 2, 4, or 8. A word
+// size of 1 corresponds to an unbalanced prefix tree.
+const WordSize = 8
+
+// getWord breaks `value` into sections of `WordSize` bits and returns the
+// requested one.
+func getWord(value []byte, depth int) byte {
+	pos := WordSize * depth
+	b, s := pos/8, 8-WordSize-(pos%8)
+	mask := byte((int(1) << WordSize) - 1)
+
+	return (value[b] >> s) & mask
+}
+
+// Node is the interface implemented by all prefix tree nodes.
+type Node interface {
+	Size() int
+	Value() []byte
+}
+
+// EmptyNode is a placeholder for a child that does not exist yet.
+type EmptyNode struct{}
+
+func (en EmptyNode) Size() int     { return 0 }
+func (en EmptyNode) Value() []byte { return make([]byte, 32) }
+
+// LeafNode is a leaf in the prefix tree, containing a key-value pair.
+type LeafNode struct {
+	key, value []byte
+}
+
+func (ln LeafNode) Size() int { return 1 }
+
+func (ln LeafNode) Value() []byte {
+	buf := make([]byte, 1+len(ln.key)+len(ln.value))
+	buf[0] = 0x01
+	copy(buf[1:], ln.key)
+	copy(buf[1+len(ln.key):], ln.value)
+
+	h := sha256.Sum256(buf)
+	return h[:]
+}
+
+// ParentNode represents a parent node of the prefix tree.
+type ParentNode struct {
+	state *parentState
+
+	size  int
+	value []byte
+}
+
+func (pn *ParentNode) Size() int     { return pn.size }
+func (pn *ParentNode) Value() []byte { return dup(pn.value) }
+
+type midpoint struct {
+	weight int // Cost of looking up every search key in the tree.
+	val    int
+}
+
+// sum returns the sum of `sizes` from indices `i` to `j` inclusive.
+func sum(sizes []int, i, j int) int {
+	out := 0
+	for k := i; k <= j; k++ {
+		out += sizes[k]
+	}
+	return out
+}
+
+// optimalTree returns the set of midpoints that would minimize the cost of
+// searching the binary tree.
+func optimalTree(sizes []int) [][]midpoint {
+	n := len(sizes)
+
+	// dp[i][j] = Optimal cost of a binary tree that can be formed from subtrees
+	// i to j inclusive.
+	dp := make([][]midpoint, n)
+	for i := range dp {
+		dp[i] = make([]midpoint, n)
+	}
+
+	// Fill in values for single node trees.
+	for i := 0; i < n; i++ {
+		dp[i][i] = midpoint{weight: sizes[i]}
+	}
+
+	// Move to considering chains of length l = 2, 3, ...
+	for l := 2; l <= n; l++ {
+		for i := 0; i <= n-l; i++ {
+			j := i + l - 1
+			sizeSum := sum(sizes, i, j)
+
+			// If there are only zero or one leaves in the subtree, then the
+			// optimal tree is always a straight jump to that leaf.
+			if sizeSum < 2 {
+				dp[i][j].weight = sizeSum
+				continue
+			}
+			dp[i][j].weight = -1
+
+			// Try making each node in the interval i+1..j root
+			for r := i + 1; r <= j; r++ {
+				// c = cost if r was the root of the tree
+				c := sizeSum
+				if r > i+1 {
+					c += dp[i][r-1].weight
+				}
+				if r < j {
+					c += dp[r][j].weight
+				}
+
+				if dp[i][j].weight == -1 || c < dp[i][j].weight {
+					dp[i][j] = midpoint{weight: c, val: r - i}
+				}
+			}
+		}
+	}
+
+	return dp
+}
+
+// parentState is used for balancing the nodes in a particular subsection of the
+// tree.
+type parentState struct {
+	children []Node
+
+	mid         int
+	left, right *parentState
+}
+
+// fastBalance balances the tree in the trivial way by just putting half of the
+// subtrees in the left child and half in the right child.
+func (ps *parentState) fastBalance() {
+	if len(ps.children) == 1 {
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
+	}
+
+	mid := len(ps.children) / 2
+
+	ps.mid = mid
+	ps.left = &parentState{children: ps.children[:mid]}
+	ps.left.fastBalance()
+	ps.right = &parentState{children: ps.children[mid:]}
+	ps.right.fastBalance()
+}
+
+// balance uses an optimization algorithm to find the "best" binary search
+// tree and then organizes the subtrees according to that.
+func (ps *parentState) balance() {
+	// Collect the size of each subtree into a slice
+	sizes := make([]int, 0)
+	for _, child := range ps.children {
+		sizes = append(sizes, child.Size())
+	}
+
+	ps.innerBalance(optimalTree(sizes), 0)
+}
+
+func (ps *parentState) innerBalance(tree [][]midpoint, offset int) {
+	root := tree[offset][offset+len(ps.children)-1]
+
+	// Handle degenerate cases: only 0 or 1 leaves among all subtrees
+	if root.weight == 0 {
+		ps.children = []Node{EmptyNode{}}
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
+	} else if root.weight == 1 {
+		idx := -1
+		for i, child := range ps.children {
+			if child.Size() > 0 {
+				idx = i
+				break
+			}
+		}
+		ps.children = []Node{ps.children[idx]}
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
+	}
+
+	// Handle degenerate cases: only 0 or 1 subtrees remain
+	if len(ps.children) == 0 {
+		panic("unexpected number of children")
+	} else if len(ps.children) == 1 {
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
+	}
+
+	// Set prescribed midpoint, balance left and right children recursively
+	ps.mid = root.val
+	ps.left = &parentState{children: ps.children[:root.val]}
+	ps.left.innerBalance(tree, offset)
+	ps.right = &parentState{children: ps.children[root.val:]}
+	ps.right.innerBalance(tree, offset+root.val)
+}
+
+func (ps *parentState) value() []byte {
+	if len(ps.children) == 0 {
+		panic("unexpected number of children")
+	} else if len(ps.children) == 1 {
+		return ps.children[0].Value()
+	}
+
+	var leftChild, rightChild []byte
+	if len(ps.children) == 2 {
+		leftChild, rightChild = ps.children[0].Value(), ps.children[1].Value()
+	} else {
+		leftChild, rightChild = ps.left.value(), ps.right.value()
+	}
+
+	buf := make([]byte, 1+len(leftChild)+len(rightChild))
+	buf[0] = 0x02
+	buf[1] = 0x00 // TODO
+	copy(buf[2:], leftChild)
+	copy(buf[2+len(leftChild):], rightChild)
+
+	h := sha256.Sum256(buf)
+	return h[:]
+}
+
+// Tree represents the current state of a prefix tree.
+type Tree struct {
+	root Node
+}
+
+func NewTree() *Tree {
+	return &Tree{root: EmptyNode{}}
+}
+
+// Insert adds a new key-value pair to the prefix tree.
+func (t *Tree) Insert(key, value []byte) error {
+	if len(key) != 32 {
+		return errors.New("key is incorrect length")
+	} else if len(value) != 32 {
+		return errors.New("value is incorrect length")
+	}
+	t.root = insert(t.root, LeafNode{key: key, value: value}, 0)
+	return nil
+}
+
+func insert(node Node, leaf LeafNode, depth int) Node {
+	switch n := node.(type) {
+	case EmptyNode:
+		return leaf
+
+	case LeafNode:
+		// Create a new parent with the existing leaf one level down.
+		children := make([]Node, 1<<WordSize)
+		for i := range children {
+			children[i] = EmptyNode{}
+		}
+		i := getWord(n.key, depth)
+		children[i] = n
+
+		// Add the new value to the tree.
+		j := getWord(leaf.key, depth)
+		children[j] = insert(children[j], leaf, depth+1)
+
+		pn := &ParentNode{state: &parentState{children: children}}
+		pn.state.fastBalance()
+		pn.size = 2
+		pn.value = pn.state.value()
+
+		return pn
+
+	case *ParentNode:
+		children := make([]Node, 1<<WordSize)
+		if len(n.state.children) == 1 || len(n.state.children) != len(children) {
+			panic("unexpected condition")
+		}
+		copy(children, n.state.children)
+
+		i := getWord(leaf.key, depth)
+		children[i] = insert(children[i], leaf, depth+1)
+
+		pn := &ParentNode{state: &parentState{children: children}}
+		pn.state.fastBalance()
+		pn.size = n.size + 1
+		pn.value = pn.state.value()
+
+		return pn
+
+	default:
+		panic("unknown node type")
+	}
+}

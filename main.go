@@ -97,6 +97,18 @@ func depthNode(node Node, depth int) []int {
 	}
 }
 
+func balanceNode(node Node) {
+	switch n := node.(type) {
+	case *ParentNode:
+		n.state.balance()
+		n.value = n.state.value()
+
+		for _, child := range n.state.children {
+			balanceNode(child)
+		}
+	}
+}
+
 func printDepths(tree *Tree) {
 	collated := make(map[int]int)
 	for _, depth := range depthNode(tree.root, 0) {
@@ -117,28 +129,34 @@ func printDepths(tree *Tree) {
 func main() {
 	tree := NewTree()
 
-	for i := 0; i < 1<<16; i++ {
-		value := make([]byte, 32)
-		rand.Read(value)
-
-		if err := tree.Insert(value); err != nil {
-			panic(err)
-		}
-	}
-
-	printDepths(tree)
-
+	// for i := 0; i < 1<<16; i++ {
 	// 	value := make([]byte, 32)
 	// 	rand.Read(value)
+
 	// 	if err := tree.Insert(value); err != nil {
 	// 		panic(err)
 	// 	}
+	// }
+	// printDepths(tree)
+	// fmt.Println("---")
+	// balanceNode(tree.root)
+	// printDepths(tree)
 
-	// 	value2 := make([]byte, 32)
-	// 	rand.Read(value2)
-	// 	if err := tree.Insert(value2); err != nil {
-	// 		panic(err)
-	// 	}
+	value := make([]byte, 32)
+	rand.Read(value)
+	if err := tree.Insert(value); err != nil {
+		panic(err)
+	}
 
-	// printTree(tree)
+	value2 := make([]byte, 32)
+	rand.Read(value2)
+	if err := tree.Insert(value2); err != nil {
+		panic(err)
+	}
+
+	printDepths(tree)
+	fmt.Println("--")
+	balanceNode(tree.root)
+	printDepths(tree)
+	printTree(tree)
 }
