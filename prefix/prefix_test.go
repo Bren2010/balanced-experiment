@@ -53,14 +53,19 @@ func printDepths(tree *Tree) {
 	}
 }
 
-func balanceNode(node Node) {
+func balanceNode(node Node, offset byte, depth int) {
 	switch n := node.(type) {
 	case *ParentNode:
 		n.state.balance()
-		n.value = n.state.value()
+		n.value = n.state.value(offset)
 
-		for _, child := range n.state.children {
-			balanceNode(child)
+		for i, child := range n.state.children {
+			shift := 8 - WordSize*((depth+1)%(8/WordSize))
+			if shift == 8 {
+				balanceNode(child, 0, depth+1)
+			} else {
+				balanceNode(child, offset+byte(i<<shift), depth+1)
+			}
 		}
 	}
 }
@@ -68,7 +73,7 @@ func balanceNode(node Node) {
 func TestAverageBalance(t *testing.T) {
 	tree := NewTree()
 
-	for i := 0; i < 1<<16; i++ {
+	for i := 0; i < 1<<14; i++ {
 		key, value := make([]byte, 32), make([]byte, 32)
 		rand.Read(key)
 
@@ -77,8 +82,26 @@ func TestAverageBalance(t *testing.T) {
 		}
 	}
 
+	balanceNode(tree.root, 0, 0)
 	printDepths(tree)
-	fmt.Println("---")
-	balanceNode(tree.root)
+}
+
+func TestWorstBalance(t *testing.T) {
+	tree := NewTree()
+
+	key1, value1 := make([]byte, 32), make([]byte, 32)
+	rand.Read(key1)
+	if err := tree.Insert(key1, value1); err != nil {
+		panic(err)
+	}
+
+	key2, value2 := make([]byte, 32), make([]byte, 32)
+	copy(key2, key1)
+	key2[31] ^= 1
+	if err := tree.Insert(key2, value2); err != nil {
+		panic(err)
+	}
+
+	balanceNode(tree.root, 0, 0)
 	printDepths(tree)
 }

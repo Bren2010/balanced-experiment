@@ -25,6 +25,13 @@ func getWord(value []byte, depth int) byte {
 	return (value[b] >> s) & mask
 }
 
+func getOffset(value []byte, depth int) byte {
+	pos := WordSize * depth
+	b, s := pos/8, 8-(pos%8)
+
+	return (value[b] >> s) << s
+}
+
 // Node is the interface implemented by all prefix tree nodes.
 type Node interface {
 	Size() int
@@ -132,7 +139,7 @@ func optimalTree(sizes []int) [][]midpoint {
 }
 
 // parentState is used for balancing the nodes in a particular subsection of the
-// tree.
+// tree corresponding to `WordSize` bits of a search key.
 type parentState struct {
 	children []Node
 
@@ -206,25 +213,22 @@ func (ps *parentState) innerBalance(tree [][]midpoint, offset int) {
 	ps.right.innerBalance(tree, offset+root.val)
 }
 
-func (ps *parentState) value() []byte {
+func (ps *parentState) value(offset byte) []byte {
 	if len(ps.children) == 0 {
 		panic("unexpected number of children")
 	} else if len(ps.children) == 1 {
 		return ps.children[0].Value()
 	}
 
-	var leftChild, rightChild []byte
-	if len(ps.children) == 2 {
-		leftChild, rightChild = ps.children[0].Value(), ps.children[1].Value()
-	} else {
-		leftChild, rightChild = ps.left.value(), ps.right.value()
-	}
+	mid := offset + byte(ps.mid)
+	left := ps.left.value(offset)
+	right := ps.right.value(mid)
 
-	buf := make([]byte, 1+len(leftChild)+len(rightChild))
+	buf := make([]byte, 1+len(left)+len(right))
 	buf[0] = 0x02
-	buf[1] = 0x00 // TODO
-	copy(buf[2:], leftChild)
-	copy(buf[2+len(leftChild):], rightChild)
+	buf[1] = mid
+	copy(buf[2:], left)
+	copy(buf[2+len(left):], right)
 
 	h := sha256.Sum256(buf)
 	return h[:]
@@ -271,13 +275,13 @@ func insert(node Node, leaf LeafNode, depth int) Node {
 		pn := &ParentNode{state: &parentState{children: children}}
 		pn.state.fastBalance()
 		pn.size = 2
-		pn.value = pn.state.value()
+		pn.value = pn.state.value(getOffset(leaf.key, depth))
 
 		return pn
 
 	case *ParentNode:
 		children := make([]Node, 1<<WordSize)
-		if len(n.state.children) == 1 || len(n.state.children) != len(children) {
+		if len(n.state.children) != len(children) {
 			panic("unexpected condition")
 		}
 		copy(children, n.state.children)
@@ -288,7 +292,7 @@ func insert(node Node, leaf LeafNode, depth int) Node {
 		pn := &ParentNode{state: &parentState{children: children}}
 		pn.state.fastBalance()
 		pn.size = n.size + 1
-		pn.value = pn.state.value()
+		pn.value = pn.state.value(getOffset(leaf.key, depth))
 
 		return pn
 
