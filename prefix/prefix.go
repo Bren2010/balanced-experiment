@@ -194,6 +194,7 @@ func (ps *parentState) innerBalance(tree [][]midpoint, offset int) {
 	ps.right.innerBalance(tree, offset+root.val)
 }
 
+// value returns the hash of the parent node represented by ps.
 func (ps *parentState) value(offset int, ws wordSlice) []byte {
 	if len(ps.children) == 1 {
 		return ps.children[0].Value()
@@ -211,6 +212,22 @@ func (ps *parentState) value(offset int, ws wordSlice) []byte {
 
 	h := sha256.Sum256(buf)
 	return h[:]
+}
+
+// search populates the SearchResult `sr` with the midpoints and copath values
+// of a search for subtree `i`.
+func (ps *parentState) search(i int, sr *SearchResult, offset int, ws wordSlice) {
+	if len(ps.children) == 1 {
+		return
+	}
+	sr.Midpoints = append(sr.Midpoints, ws.midpoint(offset+ps.mid))
+	if i < ps.mid {
+		sr.Copath = append(sr.Copath, ps.right.value(offset+ps.mid, ws))
+		ps.left.search(i, sr, offset, ws)
+	} else {
+		sr.Copath = append(sr.Copath, ps.left.value(offset, ws))
+		ps.right.search(i-ps.mid, sr, offset+ps.mid, ws)
+	}
 }
 
 // getWord breaks `value` into sections of `WordSize` bits and returns the
@@ -292,6 +309,23 @@ func insert(node Node, leaf LeafNode, ws wordSlice) Node {
 	}
 }
 
+func search(key []byte, sr *SearchResult, node Node, ws wordSlice) {
+	switch n := node.(type) {
+	case EmptyNode:
+		sr.Leaf = n
+		return
+
+	case LeafNode:
+		sr.Leaf = n
+		return
+
+	case *ParentNode:
+		i := getWord(key, len(ws))
+		n.state.search(int(i), sr, 0, ws)
+		search(key, sr, n.state.children[i], append(ws, i))
+	}
+}
+
 // Tree represents the current state of a prefix tree.
 type Tree struct {
 	root Node
@@ -310,4 +344,20 @@ func (t *Tree) Insert(key, value []byte) error {
 	}
 	t.root = insert(t.root, LeafNode{key: key, value: value}, nil)
 	return nil
+}
+
+type SearchResult struct {
+	Midpoints []byte
+	Copath    [][]byte
+	Leaf      Node
+}
+
+// Search returns a search proof for a given key.
+func (t *Tree) Search(key []byte) (*SearchResult, error) {
+	if len(key) != 32 {
+		return nil, errors.New("key is incorrect length")
+	}
+	sr := &SearchResult{}
+	search(key, sr, t.root, nil)
+	return sr, nil
 }

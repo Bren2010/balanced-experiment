@@ -1,6 +1,7 @@
 package prefix
 
 import (
+	"bytes"
 	"crypto/rand"
 	"fmt"
 	"sort"
@@ -71,9 +72,8 @@ func TestAverageBalance(t *testing.T) {
 	for i := 0; i < 1<<14; i++ {
 		key, value := make([]byte, 32), make([]byte, 32)
 		rand.Read(key)
-
 		if err := tree.Insert(key, value); err != nil {
-			panic(err)
+			t.Fatal(err)
 		}
 	}
 
@@ -87,16 +87,51 @@ func TestWorstBalance(t *testing.T) {
 	key1, value1 := make([]byte, 32), make([]byte, 32)
 	rand.Read(key1)
 	if err := tree.Insert(key1, value1); err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 
 	key2, value2 := make([]byte, 32), make([]byte, 32)
 	copy(key2, key1)
 	key2[31] ^= 1
 	if err := tree.Insert(key2, value2); err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 
 	balanceNode(tree.root, nil)
 	printDepths(tree)
+}
+
+func TestSearch(t *testing.T) {
+	tree := NewTree()
+
+	for i := 0; i < 1<<8; i++ {
+		key, value := make([]byte, 32), make([]byte, 32)
+		rand.Read(key)
+		if err := tree.Insert(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	key, value := make([]byte, 32), make([]byte, 32)
+	rand.Read(key)
+	rand.Read(value)
+	if err := tree.Insert(key, value); err != nil {
+		t.Fatal(err)
+	}
+	root := tree.root.Value()
+
+	sr, err := tree.Search(key)
+	if err != nil {
+		t.Fatal(err)
+	} else if !bytes.Equal(key, sr.Leaf.(LeafNode).key) {
+		t.Fatal("expected leaf not returned")
+	} else if !bytes.Equal(value, sr.Leaf.(LeafNode).value) {
+		t.Fatal("expected leaf not returned")
+	}
+	cand, err := EvaluateResult(key, sr)
+	if err != nil {
+		t.Fatal(err)
+	} else if !bytes.Equal(root, cand) {
+		t.Fatal("root comparison failed")
+	}
 }
