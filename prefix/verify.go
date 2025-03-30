@@ -25,12 +25,12 @@ func EvaluateResult(key []byte, sr *SearchResult) ([]byte, error) {
 	// Determine if each step in search moves left or right.
 	for i := 0; i < n; i++ {
 		mid := sr.Midpoints[i]
-		if mid < lower || mid > upper {
+		if mid <= lower || mid > upper {
 			return nil, errors.New("invalid midpoint")
 		}
 		if key[pos] < mid {
 			left = append(left, true)
-			upper = mid
+			upper = mid - 1
 		} else {
 			left = append(left, false)
 			lower = mid
