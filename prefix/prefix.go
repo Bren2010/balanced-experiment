@@ -15,23 +15,6 @@ func dup(b []byte) []byte {
 // size of 1 corresponds to an unbalanced prefix tree.
 const WordSize = 8
 
-// getWord breaks `value` into sections of `WordSize` bits and returns the
-// requested one.
-func getWord(value []byte, depth int) byte {
-	pos := WordSize * depth
-	b, s := pos/8, 8-WordSize-(pos%8)
-	mask := byte((int(1) << WordSize) - 1)
-
-	return (value[b] >> s) & mask
-}
-
-func getOffset(value []byte, depth int) byte {
-	pos := WordSize * depth
-	b, s := pos/8, 8-(pos%8)
-
-	return (value[b] >> s) << s
-}
-
 // Node is the interface implemented by all prefix tree nodes.
 type Node interface {
 	Size() int
@@ -197,10 +180,8 @@ func (ps *parentState) innerBalance(tree [][]midpoint, offset int) {
 		return
 	}
 
-	// Handle degenerate cases: only 0 or 1 subtrees remain
-	if len(ps.children) == 0 {
-		panic("unexpected number of children")
-	} else if len(ps.children) == 1 {
+	// Handle degenerate case: only 1 subtree remains
+	if len(ps.children) == 1 {
 		ps.mid, ps.left, ps.right = 0, nil, nil
 		return
 	}
@@ -213,18 +194,16 @@ func (ps *parentState) innerBalance(tree [][]midpoint, offset int) {
 	ps.right.innerBalance(tree, offset+root.val)
 }
 
-func (ps *parentState) value(offset byte) []byte {
-	if len(ps.children) == 0 {
-		panic("unexpected number of children")
-	} else if len(ps.children) == 1 {
+func (ps *parentState) value(offset int, ws wordSlice) []byte {
+	if len(ps.children) == 1 {
 		return ps.children[0].Value()
 	}
 
-	mid := offset + byte(ps.mid)
-	left := ps.left.value(offset)
-	right := ps.right.value(mid)
+	mid := ws.midpoint(offset + ps.mid)
+	left := ps.left.value(offset, ws)
+	right := ps.right.value(offset+ps.mid, ws)
 
-	buf := make([]byte, 1+len(left)+len(right))
+	buf := make([]byte, 2+len(left)+len(right))
 	buf[0] = 0x02
 	buf[1] = mid
 	copy(buf[2:], left)
@@ -232,6 +211,85 @@ func (ps *parentState) value(offset byte) []byte {
 
 	h := sha256.Sum256(buf)
 	return h[:]
+}
+
+// getWord breaks `value` into sections of `WordSize` bits and returns the
+// requested one.
+func getWord(value []byte, depth int) byte {
+	pos := WordSize * depth
+	b, s := pos/8, 8-WordSize-(pos%8)
+	mask := byte((int(1) << WordSize) - 1)
+
+	return (value[b] >> s) & mask
+}
+
+// wordSlice contains the fully-specified words of a search key.
+type wordSlice []byte
+
+// midpoint returns the midpoint byte corresponding to a `parentState.mid` equal
+// to `offset`.
+func (ws wordSlice) midpoint(offset int) byte {
+	depth := len(ws)
+	words := 8 / WordSize
+	pos := depth % words
+
+	out := byte(0)
+	for i := 0; i < words; i++ {
+		out = out << WordSize
+		if i < pos {
+			out += ws[depth-pos+i]
+		} else if i == pos {
+			out += byte(offset)
+		}
+	}
+	return out
+}
+
+func insert(node Node, leaf LeafNode, ws wordSlice) Node {
+	switch n := node.(type) {
+	case EmptyNode:
+		return leaf
+
+	case LeafNode:
+		// Create a new parent with the existing leaf one level down.
+		children := make([]Node, 1<<WordSize)
+		for i := range children {
+			children[i] = EmptyNode{}
+		}
+		i := getWord(n.key, len(ws))
+		children[i] = n
+
+		// Add the new value to the tree.
+		j := getWord(leaf.key, len(ws))
+		children[j] = insert(children[j], leaf, append(ws, j))
+
+		pn := &ParentNode{state: &parentState{children: children}}
+		pn.state.fastBalance()
+		pn.size = 2
+		pn.value = pn.state.value(0, ws)
+
+		return pn
+
+	case *ParentNode:
+		children := make([]Node, 1<<WordSize)
+		if len(n.state.children) != len(children) {
+			panic("unexpected condition")
+		}
+		copy(children, n.state.children)
+
+		i := getWord(leaf.key, len(ws))
+		children[i] = insert(children[i], leaf, append(ws, i))
+
+		pn := &ParentNode{state: &parentState{children: children}}
+		pn.state.fastBalance()
+		pn.size = n.size + 1
+		pn.value = pn.state.value(0, ws)
+
+		return pn
+
+	default:
+		panic("unknown node type")
+	}
 }
 
 // Tree represents the current state of a prefix tree.
@@ -250,53 +308,6 @@ func (t *Tree) Insert(key, value []byte) error {
 	} else if len(value) != 32 {
 		return errors.New("value is incorrect length")
 	}
-	t.root = insert(t.root, LeafNode{key: key, value: value}, 0)
+	t.root = insert(t.root, LeafNode{key: key, value: value}, nil)
 	return nil
-}
-
-func insert(node Node, leaf LeafNode, depth int) Node {
-	switch n := node.(type) {
-	case EmptyNode:
-		return leaf
-
-	case LeafNode:
-		// Create a new parent with the existing leaf one level down.
-		children := make([]Node, 1<<WordSize)
-		for i := range children {
-			children[i] = EmptyNode{}
-		}
-		i := getWord(n.key, depth)
-		children[i] = n
-
-		// Add the new value to the tree.
-		j := getWord(leaf.key, depth)
-		children[j] = insert(children[j], leaf, depth+1)
-
-		pn := &ParentNode{state: &parentState{children: children}}
-		pn.state.fastBalance()
-		pn.size = 2
-		pn.value = pn.state.value(getOffset(leaf.key, depth))
-
-		return pn
-
-	case *ParentNode:
-		children := make([]Node, 1<<WordSize)
-		if len(n.state.children) != len(children) {
-			panic("unexpected condition")
-		}
-		copy(children, n.state.children)
-
-		i := getWord(leaf.key, depth)
-		children[i] = insert(children[i], leaf, depth+1)
-
-		pn := &ParentNode{state: &parentState{children: children}}
-		pn.state.fastBalance()
-		pn.size = n.size + 1
-		pn.value = pn.state.value(getOffset(leaf.key, depth))
-
-		return pn
-
-	default:
-		panic("unknown node type")
-	}
 }

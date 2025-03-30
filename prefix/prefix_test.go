@@ -53,19 +53,14 @@ func printDepths(tree *Tree) {
 	}
 }
 
-func balanceNode(node Node, offset byte, depth int) {
+func balanceNode(node Node, ws wordSlice) {
 	switch n := node.(type) {
 	case *ParentNode:
 		n.state.balance()
-		n.value = n.state.value(offset)
+		n.value = n.state.value(0, ws)
 
 		for i, child := range n.state.children {
-			shift := 8 - WordSize*((depth+1)%(8/WordSize))
-			if shift == 8 {
-				balanceNode(child, 0, depth+1)
-			} else {
-				balanceNode(child, offset+byte(i<<shift), depth+1)
-			}
+			balanceNode(child, append(ws, byte(i)))
 		}
 	}
 }
@@ -82,7 +77,7 @@ func TestAverageBalance(t *testing.T) {
 		}
 	}
 
-	balanceNode(tree.root, 0, 0)
+	balanceNode(tree.root, nil)
 	printDepths(tree)
 }
 
@@ -102,6 +97,6 @@ func TestWorstBalance(t *testing.T) {
 		panic(err)
 	}
 
-	balanceNode(tree.root, 0, 0)
+	balanceNode(tree.root, nil)
 	printDepths(tree)
 }
