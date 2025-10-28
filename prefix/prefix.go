@@ -19,13 +19,15 @@ const WordSize = 8
 type Node interface {
 	Size() int
 	Value() []byte
+	innerValue(ws wordSlice) []byte
 }
 
 // EmptyNode is a placeholder for a child that does not exist yet.
 type EmptyNode struct{}
 
-func (en EmptyNode) Size() int     { return 0 }
-func (en EmptyNode) Value() []byte { return make([]byte, 32) }
+func (en EmptyNode) Size() int                     { return 0 }
+func (en EmptyNode) Value() []byte                 { return en.innerValue(nil) }
+func (en EmptyNode) innerValue(_ wordSlice) []byte { return make([]byte, 32) }
 
 // LeafNode is a leaf in the prefix tree, containing a key-value pair.
 type LeafNode struct {
@@ -34,7 +36,9 @@ type LeafNode struct {
 
 func (ln LeafNode) Size() int { return 1 }
 
-func (ln LeafNode) Value() []byte {
+func (ln LeafNode) Value() []byte { return ln.innerValue(nil) }
+
+func (ln LeafNode) innerValue(_ wordSlice) []byte {
 	buf := make([]byte, 1+len(ln.key)+len(ln.value))
 	buf[0] = 0x01
 	copy(buf[1:], ln.key)
@@ -53,7 +57,14 @@ type ParentNode struct {
 }
 
 func (pn *ParentNode) Size() int     { return pn.size }
-func (pn *ParentNode) Value() []byte { return dup(pn.value) }
+func (pn *ParentNode) Value() []byte { return pn.innerValue(nil) }
+
+func (pn *ParentNode) innerValue(ws wordSlice) []byte {
+	if pn.value == nil {
+		pn.value = pn.state.value(0, ws)
+	}
+	return dup(pn.value)
+}
 
 type midpoint struct {
 	weight int // Cost of looking up every search key in the tree.
@@ -133,11 +144,35 @@ type parentState struct {
 // fastBalance balances the tree in the trivial way by just putting half of the
 // subtrees in the left child and half in the right child.
 func (ps *parentState) fastBalance() {
+	// Handle degenerate cases: only 0 or 1 leaves among all subtrees
+	size := 0
+	for _, child := range ps.children {
+		size += child.Size()
+	}
+	if size == 0 {
+		ps.children = []Node{EmptyNode{}}
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
+	} else if size == 1 {
+		idx := -1
+		for i, child := range ps.children {
+			if child.Size() > 0 {
+				idx = i
+				break
+			}
+		}
+		ps.children = []Node{ps.children[idx]}
+		ps.mid, ps.left, ps.right = 0, nil, nil
+		return
+	}
+
+	// Handle degenerate case: only 1 subtree remains
 	if len(ps.children) == 1 {
 		ps.mid, ps.left, ps.right = 0, nil, nil
 		return
 	}
 
+	// Set prescribed midpoint, balance left and right children recursively
 	mid := len(ps.children) / 2
 
 	ps.mid = mid
@@ -154,6 +189,10 @@ func (ps *parentState) balance() {
 	sizes := make([]int, 0)
 	for _, child := range ps.children {
 		sizes = append(sizes, child.Size())
+	}
+	if sum(sizes, 0, len(sizes)-1) <= 100 {
+		ps.fastBalance()
+		return
 	}
 
 	ps.innerBalance(optimalTree(sizes), 0)
@@ -197,7 +236,7 @@ func (ps *parentState) innerBalance(tree [][]midpoint, offset int) {
 // value returns the hash of the parent node represented by ps.
 func (ps *parentState) value(offset int, ws wordSlice) []byte {
 	if len(ps.children) == 1 {
-		return ps.children[0].Value()
+		return ps.children[0].innerValue(ws)
 	}
 
 	mid := ws.midpoint(offset + ps.mid)
@@ -237,6 +276,9 @@ func getWord(value []byte, depth int) byte {
 	b, s := pos/8, 8-WordSize-(pos%8)
 	mask := byte((int(1) << WordSize) - 1)
 
+	if b >= len(value) {
+		return 0
+	}
 	return (value[b] >> s) & mask
 }
 
@@ -283,13 +325,12 @@ func insert(node Node, leaf LeafNode, ws wordSlice) Node {
 		pn := &ParentNode{state: &parentState{children: children}}
 		pn.state.fastBalance()
 		pn.size = 2
-		pn.value = pn.state.value(0, ws)
 
 		return pn
 
 	case *ParentNode:
 		children := make([]Node, 1<<WordSize)
-		if len(n.state.children) != len(children) {
+		if len(children) != len(n.state.children) {
 			panic("unexpected condition")
 		}
 		copy(children, n.state.children)
@@ -300,7 +341,6 @@ func insert(node Node, leaf LeafNode, ws wordSlice) Node {
 		pn := &ParentNode{state: &parentState{children: children}}
 		pn.state.fastBalance()
 		pn.size = n.size + 1
-		pn.value = pn.state.value(0, ws)
 
 		return pn
 
@@ -337,9 +377,7 @@ func NewTree() *Tree {
 
 // Insert adds a new key-value pair to the prefix tree.
 func (t *Tree) Insert(key, value []byte) error {
-	if len(key) != 32 {
-		return errors.New("key is incorrect length")
-	} else if len(value) != 32 {
+	if len(value) != 32 {
 		return errors.New("value is incorrect length")
 	}
 	t.root = insert(t.root, LeafNode{key: key, value: value}, nil)
@@ -354,9 +392,6 @@ type SearchResult struct {
 
 // Search returns a search proof for a given key.
 func (t *Tree) Search(key []byte) (*SearchResult, error) {
-	if len(key) != 32 {
-		return nil, errors.New("key is incorrect length")
-	}
 	sr := &SearchResult{}
 	search(key, sr, t.root, nil)
 	return sr, nil

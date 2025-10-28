@@ -16,7 +16,7 @@ func EvaluateResult(key []byte, sr *SearchResult) ([]byte, error) {
 	n := len(sr.Midpoints)
 
 	// True if this step in the search path is to go left.
-	left := make([]bool, 0)
+	left := make([]bool, 0, n)
 	// The position of the next unspecified byte.
 	pos := 0
 	// Upper and lower bounds for the possible values of the next unspecified byte.

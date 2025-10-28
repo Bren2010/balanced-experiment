@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"crypto/rand"
 	"fmt"
+	"os"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -134,4 +137,34 @@ func TestSearch(t *testing.T) {
 	} else if !bytes.Equal(root, cand) {
 		t.Fatal("root comparison failed")
 	}
+}
+
+func TestTopMillion(t *testing.T) {
+	data, err := os.ReadFile("../domains.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(data), "\n")
+
+	tree := NewTree()
+
+	for _, line := range lines {
+		if line == "domain" || line == "" {
+			continue
+		}
+		parts := strings.Split(line, ".")
+		slices.Reverse(parts)
+		reversed := strings.Join(parts, ".") + "."
+
+		value := make([]byte, 32)
+		if err := tree.Insert([]byte(reversed), value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fmt.Println("done")
+	fmt.Printf("%x\n", tree.root.Value())
+	balanceNode(tree.root, nil)
+	fmt.Println("balanced")
+	printDepths(tree)
+	fmt.Printf("%x\n", tree.root.Value())
 }
